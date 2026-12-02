@@ -102,3 +102,43 @@ Damit der Client **sofort** ein leeres `alive` bekommt und für alle Finger ein 
 - **Ohne Finger nach dem Neustart:** Ohne diesen Aufruf passiert kaum etwas Schlimmes. `send_tracks` sendet im selben Schleifendurchlauf ein Bundle mit leerem `alive`. Die Cursor verschwinden also nur einen Frame später.
 - **Der eigentliche Fall:** Nach dem Neustart vergibt `update_tracks` wieder IDs ab `FIRST_ID`. Ist im ersten Frame schon ein Finger da und bekommt eine ID, die vorher benutzt wurde, sieht der Client **dieselbe `session_id`** weiter im `alive`. Er erkennt kein fingerUp/fingerDown, sondern ein fingerMoved: Der Cursor **springt** von der alten an die neue Position. In der App sieht das z. B. wie ein riesiger Drag aus.
   Das zusätzliche Bundle trennt beide Durchläufe sauber, weil der Client zwischendurch einmal „keine Finger“ sieht.
+
+---
+
+## Praktikum 4: TUIO-Client
+
+### 1. Auf welchem Port muss der Client lauschen?
+
+Auf **3333**. Der Server aus Praktikum 3 schickt seine UDP-Pakete an `TUIO_IP:TUIO_PORT`, also `127.0.0.1:3333`. Der Client muss genau dort zuhören, sonst kommt nichts an. 3333 ist auch der Standard-Port von TUIO, deshalb lauschen TuioDump und TuioDemo ebenfalls dort.
+
+### 2. Was passiert, wenn TuioDump und der eigene Client gleichzeitig laufen?
+
+Sie bekommen **nicht** beide die Daten. Der Server sendet per **Unicast** an genau eine Adresse (IP + Port), und ein UDP-Port kann normalerweise nur von **einem** Programm geöffnet (`bind`) werden:
+- Meistens scheitert das zweite Programm mit *„Address already in use“* (`OSError`).
+- Unter Windows kann es auch vorkommen, dass beide starten, aber nur eins die Pakete bekommt.
+
+Darum: **TuioDump schließen, bevor der eigene Client startet.**
+
+### 3. Was müsste man am Server ändern, damit wirklich beide Clients die Daten bekommen?
+
+Der Server muss jedes Bundle an **zwei Ziele** schicken, z. B. Port 3333 (TuioDump) und 3334 (eigener Client):
+- Einen zweiten `TuioServer(TUIO_IP, 3334)` erstellen und `server2.cursors = server.cursors` setzen. Beide zeigen dann auf **dieselbe Liste** (Referenz, siehe P3 Frage 9). Danach jeden Frame `send_bundle()` auf beiden aufrufen.
+- Der eigene Client lauscht dann auf 3334.
+
+Alternativen: UDP-Broadcast oder Multicast (alle Empfänger im Netz hören mit) oder ein kleines Relay-Programm, das Pakete von 3333 an mehrere Ports weiterleitet.
+
+### 4. Die TUIO-Callbacks laufen in einem eigenen Thread, die pygame-Schleife im Haupt-Thread. Was kann passieren, wenn beide ohne Absicherung auf dasselbe Dict zugreifen?
+
+`client.start()` blockiert (`serve_forever`), deshalb läuft er in einem eigenen Thread. Die Callbacks `add_tuio_cursor` usw. werden **in diesem Thread** aufgerufen, also jederzeit, auch mitten in der Zeichenschleife.
+
+Wenn der Haupt-Thread gerade mit `for sid, touch in touches.items():` zeichnet und der TUIO-Thread genau dann einen Finger hinzufügt oder entfernt, gibt es denselben Fehler wie in P3:
+
+```
+RuntimeError: dictionary changed size during iteration
+```
+
+Das passiert nur **manchmal** (Race Condition), je nachdem, wie die beiden Threads gerade zeitlich liegen. Solche Fehler sind schwer zu finden.
+
+**Lösungen:**
+- **Queue (verwendet):** Der Listener verändert nichts, sondern legt nur Events (`"down"`, `"move"`, `"up"`) in eine `queue.Queue`. Die Queue ist thread-sicher. Der Haupt-Thread holt die Events zu Beginn jedes Frames ab und ändert `touches` selbst. So wird `touches` nur von **einem** Thread benutzt. Das ist auch für die Gestenerkennung in P5 praktisch: Alle Events kommen geordnet im Haupt-Thread an.
+- **Lock:** `threading.Lock()` um jeden Zugriff auf das Dict (`with lock:`). Funktioniert auch, aber man darf keine Stelle vergessen.

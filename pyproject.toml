@@ -9,6 +9,7 @@ authors = [
 requires-python = ">=3.12"
 dependencies = [
     "opencv-python>=5.0.0.93",
+    "pygame>=2.6.1",
     "python-osc>=1.10.3",
     "python-tuio>=0.0.9",
 ]
