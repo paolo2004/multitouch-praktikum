@@ -93,7 +93,7 @@ def draw(screen, font, touches):
 
     info = font.render(f"Touches: {len(touches)}", True, TEXT_COLOR)
     screen.blit(info, (10, 10))
-    pygame.display.flip()
+    pygame.display.flip() # update the full display Surface to the screen
 
 
 def main():
